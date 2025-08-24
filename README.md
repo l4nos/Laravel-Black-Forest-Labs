@@ -10,11 +10,12 @@ A professional Laravel wrapper for Black Forest Labs' FLUX API, providing seamle
 ## Features
 
 - **Multiple Processing Modes**: Manual, synchronous, and queue-based job processing
-- **Complete Model Support**: All FLUX models (Pro, Dev, Ultra, Fill, Expand, Canny, Depth)
+- **Complete Model Support**: All FLUX models (Pro, Dev, Ultra, Fill, Expand, Canny, Depth, Kontext)
+- **Fine-tuning Support**: Create and manage fine-tuned models with dedicated service
 - **File Storage Integration**: Automatic file downloading and storage with configurable drivers  
 - **Job Tracking**: Complete job lifecycle management with database persistence
 - **Queue Integration**: Built-in Laravel queue job for background processing
-- **Facade Support**: Convenient facade for easy access
+- **Facade Support**: Convenient facades for BFL and fine-tuning operations
 - **Comprehensive Testing**: Full test coverage with PHPUnit
 - **Type-Safe**: Full PHP 8.1+ type hints and strict types
 
@@ -88,9 +89,9 @@ return [
 ];
 ```
 
-## Usage
+## Basic Usage
 
-The package provides three different processing modes to suit various use cases:
+The package provides three different processing modes:
 
 ### 1. Manual Mode
 
@@ -102,27 +103,26 @@ use Lanos\LaravelBFL\Models\BFLJob;
 
 // Create a manual job
 $job = BFL::createManualJob(
-    modelType: BFLJob::MODEL_FLUX_1_PRO,
-    prompt: 'A majestic dragon soaring through clouds at sunset',
-    parameters: [
+    BFLJob::MODEL_FLUX_1_PRO,
+    'A majestic dragon soaring through clouds at sunset',
+    [
         'width' => 1024,
         'height' => 768,
         'steps' => 50,
         'guidance' => 3.5,
     ],
-    metadata: ['user_request_id' => 'req_123'],
-    user: auth()->user() // Optional user association
+    ['user_request_id' => 'req_123'], // metadata
+    auth()->user() // optional user association
 );
 
 // Later, check the job status
 $updatedJob = BFL::checkJobStatus($job);
 
 if ($updatedJob->isCompleted()) {
-    $imageUrls = $updatedJob->getResultUrls();
-    $storedPaths = $updatedJob->getStoredFilePaths();
-    
-    echo "Images generated: " . implode(', ', $imageUrls);
-    echo "Stored at: " . implode(', ', $storedPaths);
+    echo "Job completed! Files stored at: ";
+    foreach ($updatedJob->file_paths ?? [] as $path) {
+        echo BFL::getFileUrl($path) . "\n";
+    }
 } elseif ($updatedJob->isFailed()) {
     echo "Job failed: " . $updatedJob->error_message;
 }
@@ -133,14 +133,11 @@ if ($updatedJob->isCompleted()) {
 Create a job and wait for completion:
 
 ```php
-use Lanos\LaravelBFL\Facades\BFL;
-use Lanos\LaravelBFL\Models\BFLJob;
-
 // This will block until completion or timeout
 $job = BFL::createSyncJob(
-    modelType: BFLJob::MODEL_FLUX_1_PRO,
-    prompt: 'A beautiful sunset over mountains',
-    parameters: [
+    BFLJob::MODEL_FLUX_1_PRO,
+    'A beautiful sunset over mountains',
+    [
         'aspect_ratio' => '16:9',
         'steps' => 28,
         'safety_tolerance' => 2,
@@ -149,11 +146,7 @@ $job = BFL::createSyncJob(
 
 // Job is automatically completed when this returns
 if ($job->isCompleted()) {
-    $firstImageUrl = $job->getFirstResultUrl();
-    $firstStoredPath = $job->getFirstStoredFilePath();
-    
-    echo "Generated image: $firstImageUrl";
-    echo "Stored at: $firstStoredPath";
+    echo "Generated image result: " . json_encode($job->result);
 }
 ```
 
@@ -162,22 +155,20 @@ if ($job->isCompleted()) {
 Create a job that processes in the background:
 
 ```php
-use Lanos\LaravelBFL\Facades\BFL;
-use Lanos\LaravelBFL\Models\BFLJob;
-
 // Dispatch to queue for background processing
 $job = BFL::createQueueJob(
-    modelType: BFLJob::MODEL_FLUX_11_PRO_ULTRA,
-    prompt: 'An abstract artistic composition with vibrant colors',
-    parameters: [
+    BFLJob::MODEL_FLUX_11_PRO_ULTRA,
+    'An abstract artistic composition with vibrant colors',
+    [
         'aspect_ratio' => '1:1',
         'raw' => false,
     ],
-    queueConnection: 'redis', // Optional
-    queueName: 'images'       // Optional
+    [], // metadata
+    auth()->user(), // user
+    'redis', // queue connection (optional)
+    'images'  // queue name (optional)
 );
 
-// Job will be processed in background
 echo "Job queued with ID: {$job->id}";
 
 // Check status later
@@ -187,25 +178,27 @@ if ($job->isCompleted()) {
 }
 ```
 
-## Model Types and Parameters
-
-### Available Models
+## Available Models
 
 ```php
 // Generation models
-BFLJob::MODEL_FLUX_1_PRO        // FLUX 1 Pro
-BFLJob::MODEL_FLUX_1_DEV        // FLUX 1 Dev  
-BFLJob::MODEL_FLUX_11_PRO       // FLUX 1.1 Pro
-BFLJob::MODEL_FLUX_11_PRO_ULTRA // FLUX 1.1 Pro Ultra
+BFLJob::MODEL_FLUX_1_PRO           // 'flux-1-pro'
+BFLJob::MODEL_FLUX_1_DEV           // 'flux-1-dev'
+BFLJob::MODEL_FLUX_11_PRO          // 'flux-1.1-pro'
+BFLJob::MODEL_FLUX_11_PRO_ULTRA    // 'flux-1.1-pro-ultra'
 
-// Editing models
-BFLJob::MODEL_FLUX_1_FILL       // Inpainting/Fill
-BFLJob::MODEL_FLUX_1_EXPAND     // Image expansion
-BFLJob::MODEL_FLUX_1_CANNY      // Canny edge control
-BFLJob::MODEL_FLUX_1_DEPTH      // Depth control
+// Editing models  
+BFLJob::MODEL_FLUX_1_FILL          // 'flux-1-fill'
+BFLJob::MODEL_FLUX_1_EXPAND        // 'flux-1-expand'
+BFLJob::MODEL_FLUX_1_CANNY         // 'flux-1-canny'
+BFLJob::MODEL_FLUX_1_DEPTH         // 'flux-1-depth'
+
+// Context models
+BFLJob::MODEL_FLUX_KONTEXT_PRO     // 'flux-kontext-pro'
+BFLJob::MODEL_FLUX_KONTEXT_MAX     // 'flux-kontext-max'
 ```
 
-### Common Parameters
+## Common Parameters
 
 ```php
 $parameters = [
@@ -215,7 +208,7 @@ $parameters = [
     'aspect_ratio' => '16:9', // Alternative to width/height
     
     // Generation settings
-    'steps' => 50,           // Denoising steps (quality vs speed)
+    'steps' => 50,           // Denoising steps
     'guidance' => 3.5,       // How closely to follow prompt
     'seed' => 42,           // For reproducible results
     'safety_tolerance' => 2, // Content filtering (0=strict, 6=lenient)
@@ -233,7 +226,7 @@ $parameters = [
 
 ### Model-Specific Parameters
 
-For **Fill/Inpainting** models:
+**Fill/Inpainting models:**
 ```php
 $parameters = [
     'image' => base64_encode(file_get_contents('input.jpg')),
@@ -241,7 +234,7 @@ $parameters = [
 ];
 ```
 
-For **Expand** models:
+**Expand models:**
 ```php
 $parameters = [
     'image' => base64_encode(file_get_contents('input.jpg')),
@@ -252,7 +245,7 @@ $parameters = [
 ];
 ```
 
-For **Control** models (Canny/Depth):
+**Control models (Canny/Depth):**
 ```php
 $parameters = [
     'control_image' => base64_encode(file_get_contents('control.jpg')),
@@ -261,9 +254,80 @@ $parameters = [
 ];
 ```
 
-## Working with Results
+## Fine-tuning
 
-### Job Status Methods
+The package provides comprehensive fine-tuning support through the `BFLFinetune` facade:
+
+### Creating Fine-tunes
+
+```php
+use Lanos\LaravelBFL\Facades\BFLFinetune;
+use Lanos\LaravelBFL\Enums\FinetuneMode;
+
+// Create from file paths (automatically zips and encodes)
+$finetune = BFLFinetune::create([
+    'files' => [
+        '/path/to/image1.jpg',
+        '/path/to/image2.jpg',
+        '/path/to/image3.jpg',
+    ],
+    'finetune_comment' => 'My custom style training',
+    'mode' => FinetuneMode::STYLE, // or 'style' as string
+    'trigger_word' => 'MYSTYLE',
+    'iterations' => 500,
+]);
+
+// Or create from pre-encoded ZIP
+$finetune = BFLFinetune::create([
+    'file_data' => base64_encode(file_get_contents('training_data.zip')),
+    'finetune_comment' => 'Character fine-tune',
+    'mode' => 'character',
+    'trigger_word' => 'MYCHAR',
+    'iterations' => 800,
+]);
+```
+
+### Managing Fine-tunes
+
+```php
+// Get finetune details
+$details = BFLFinetune::getDetails('ft-123');
+
+// List your finetunes
+$finetunes = BFLFinetune::listMyFinetunes();
+
+// Delete a finetune
+$result = BFLFinetune::delete('ft-123');
+```
+
+### Generating with Fine-tuned Models
+
+```php
+// Generate with fine-tuned Pro
+$job = BFLFinetune::generateWithFinetunedPro(
+    'ft-123',
+    'A beautiful sunset in MYSTYLE',
+    ['width' => 1024, 'height' => 768]
+);
+
+// Generate with fine-tuned Ultra
+$job = BFLFinetune::generateWithFinetunedUltra(
+    'ft-123', 
+    'Portrait in MYSTYLE',
+    ['raw' => true]
+);
+
+// Generate with fine-tuned control models
+$job = BFLFinetune::generateWithFinetunedCanny(
+    'ft-123',
+    'Landscape in MYSTYLE',
+    base64_encode(file_get_contents('control.jpg'))
+);
+```
+
+## Job Status and Management
+
+### Status Checking
 
 ```php
 $job = BFLJob::find(1);
@@ -273,44 +337,24 @@ $job->isPending();     // Job created but not started
 $job->isProcessing();  // Job is currently running
 $job->isCompleted();   // Job finished successfully  
 $job->isFailed();      // Job failed
-$job->isCancelled();   // Job was cancelled
 $job->isFinished();    // Job is in any terminal state
 
-// Progress
-$progress = $job->progress; // 0.0 to 100.0
-$duration = $job->getFormattedDuration(); // "2m 30s"
-```
-
-### Getting Results
-
-```php
-// Get all result URLs
-$urls = $job->getResultUrls();
-
-// Get first result URL
-$firstUrl = $job->getFirstResultUrl();
-
-// Get stored file paths (if storage enabled)
-$paths = $job->getStoredFilePaths();
-$firstPath = $job->getFirstStoredFilePath();
-
-// Get full URL for stored file
-$publicUrl = BFL::getFileUrl($firstPath);
-
-// Access raw result data
-$rawResult = $job->result; // Array from API response
+// Progress tracking
+echo "Progress: {$job->progress}%";
+echo "Started: {$job->started_at}";
+echo "Completed: {$job->completed_at}";
 ```
 
 ### User Association
 
-Jobs can be associated with users:
-
 ```php
 // Create job for specific user
 $job = BFL::createManualJob(
-    modelType: BFLJob::MODEL_FLUX_1_PRO,
-    prompt: 'User generated image',
-    user: User::find(1)
+    BFLJob::MODEL_FLUX_1_PRO,
+    'User generated image',
+    [],
+    [],
+    User::find(1)
 );
 
 // Get user's jobs
@@ -318,108 +362,9 @@ $userJobs = BFL::getUserJobs(auth()->user(), [
     'status' => BFLJob::STATUS_COMPLETED,
     'model_type' => BFLJob::MODEL_FLUX_1_PRO,
 ]);
-
-// Using model relationship
-$user = User::find(1);
-$jobs = $user->bflJobs; // If you add the relationship to your User model
 ```
 
-To add the relationship to your User model:
-
-```php
-// In your User model
-public function bflJobs()
-{
-    return $this->morphMany(BFLJob::class, 'user');
-}
-```
-
-## File Storage
-
-### Configuration
-
-Configure file storage in `config/bfl.php`:
-
-```php
-'storage' => [
-    'store_files' => true,           // Enable/disable file storage
-    'disk' => 'public',              // Storage disk to use
-    'path_prefix' => 'bfl-images',   // Path prefix for files
-    'public' => true,                // Make files publicly accessible
-],
-```
-
-### Custom Storage Driver
-
-Override the default storage disk per job:
-
-```php
-// In a service provider or job completion handler
-$customDisk = Storage::disk('s3');
-$service = app(BFLService::class);
-
-// Complete job with custom storage
-$service->completeJob($job, $result, $customDisk);
-```
-
-### File Naming Convention
-
-Generated files are stored as:
-```
-/generated-bfl-images/{job_bfl_task_id}/image1.jpg
-/generated-bfl-images/{job_bfl_task_id}/image2.jpg  
-```
-
-## Database Queries
-
-### Query Jobs by Status
-
-```php
-use Lanos\LaravelBFL\Models\BFLJob;
-
-// Get all pending jobs
-$pending = BFLJob::pending()->get();
-
-// Get processing jobs
-$processing = BFLJob::processing()->get();
-
-// Get completed jobs from last week
-$recent = BFLJob::completed()
-    ->where('completed_at', '>=', now()->subWeek())
-    ->get();
-
-// Get failed jobs with error messages
-$failed = BFLJob::failed()
-    ->whereNotNull('error_message')
-    ->get();
-```
-
-### Query by Processing Mode
-
-```php
-// Get manual jobs
-$manual = BFLJob::withProcessingMode(BFLJob::MODE_MANUAL)->get();
-
-// Get queue jobs
-$queued = BFLJob::withProcessingMode(BFLJob::MODE_QUEUE)->get();
-```
-
-### Query by Model Type
-
-```php
-// Get Pro model jobs
-$proJobs = BFLJob::withModelType(BFLJob::MODEL_FLUX_1_PRO)->get();
-
-// Get all editing jobs
-$editingJobs = BFLJob::whereIn('model_type', [
-    BFLJob::MODEL_FLUX_1_FILL,
-    BFLJob::MODEL_FLUX_1_EXPAND,
-    BFLJob::MODEL_FLUX_1_CANNY,
-    BFLJob::MODEL_FLUX_1_DEPTH,
-])->get();
-```
-
-## Queue Job Configuration
+## Queue Configuration
 
 ### Queue Settings
 
@@ -444,147 +389,51 @@ php artisan queue:work --queue=bfl-jobs
 
 # With specific connection
 php artisan queue:work redis --queue=bfl-jobs
-
-# With memory and timeout limits
-php artisan queue:work --memory=512 --timeout=600
 ```
 
-### Queue Job Monitoring
+## File Storage
+
+Generated images are automatically downloaded and stored when `store_files` is enabled:
 
 ```php
-// Check queue job status
+// Access stored files
 $job = BFLJob::find(1);
-$queueJobId = $job->queue_job_id;
+$filePaths = $job->file_paths; // Array of stored file paths
 
-// Get job tags for monitoring
-$processBFLJob = new ProcessBFLJob($job);
-$tags = $processBFLJob->tags();
-// Returns: ['bfl-job', 'bfl-task-{task_id}', 'model-{model_type}']
-```
-
-## Artisan Commands
-
-The package includes helpful Artisan commands:
-
-### Cleanup Old Jobs
-
-```bash
-# Clean up jobs older than configured days
-php artisan bfl:cleanup
-
-# Force cleanup with custom days
-php artisan bfl:cleanup --days=7
-
-# Dry run to see what would be deleted
-php artisan bfl:cleanup --dry-run
-```
-
-### Check Job Statuses
-
-```bash
-# Update all pending/processing jobs
-php artisan bfl:check-status
-
-# Check specific job
-php artisan bfl:check-status --job=123
-
-# Check jobs for specific user
-php artisan bfl:check-status --user=456
-```
-
-### Queue Status
-
-```bash
-# Show queue statistics
-php artisan bfl:queue-status
-
-# Show detailed job information
-php artisan bfl:queue-status --detailed
-```
-
-## Events and Listeners
-
-The package dispatches events during job processing:
-
-```php
-// In EventServiceProvider.php
-protected $listen = [
-    \Lanos\LaravelBFL\Events\BFLJobCreated::class => [
-        YourJobCreatedListener::class,
-    ],
-    \Lanos\LaravelBFL\Events\BFLJobCompleted::class => [
-        YourJobCompletedListener::class,
-    ],
-    \Lanos\LaravelBFL\Events\BFLJobFailed::class => [
-        YourJobFailedListener::class,
-    ],
-];
-```
-
-Example listener:
-
-```php
-class YourJobCompletedListener
-{
-    public function handle(BFLJobCompleted $event)
-    {
-        $job = $event->job;
-        
-        // Send notification
-        $job->user->notify(new ImageGenerationComplete($job));
-        
-        // Log completion
-        Log::info("BFL job {$job->id} completed", [
-            'duration' => $job->getFormattedDuration(),
-            'result_count' => count($job->getResultUrls()),
-        ]);
-    }
+// Get public URLs
+foreach ($filePaths as $path) {
+    echo BFL::getFileUrl($path);
 }
 ```
 
-## Error Handling
-
-### Exception Types
+### Custom Storage Configuration
 
 ```php
-use Lanos\LaravelBFL\Exceptions\BFLException;
-use Lanos\LaravelBFL\Exceptions\BFLJobException;
-use Lanos\LaravelBFL\Exceptions\BFLStorageException;
-
-try {
-    $job = BFL::createSyncJob(BFLJob::MODEL_FLUX_1_PRO, 'Test prompt');
-} catch (BFLJobException $e) {
-    // Job-specific error (invalid parameters, etc.)
-    Log::error('BFL Job Error: ' . $e->getMessage());
-} catch (BFLStorageException $e) {
-    // Storage-related error
-    Log::error('BFL Storage Error: ' . $e->getMessage());
-} catch (BFLException $e) {
-    // General BFL error
-    Log::error('BFL Error: ' . $e->getMessage());
-}
-```
-
-### Retry Logic
-
-Configure retry behavior:
-
-```php
-// In config/bfl.php
-'jobs' => [
-    'retry_attempts' => 3,
-    'retry_delay' => 60, // seconds
-    'max_retry_delay' => 300,
+// Use S3 or other disks
+'storage' => [
+    'disk' => 's3',
+    'public' => true,
 ],
+```
 
-// In queue configuration
-'retry_after' => 90,
-'max_tries' => 3,
+## Utility Methods
+
+### Cleanup
+
+```php
+// Clean up old jobs (respects cleanup_after_days config)
+$deletedCount = BFL::cleanupOldJobs();
+```
+
+### Direct Client Access
+
+```php
+// Access underlying FLUX client for advanced usage
+$client = BFL::getClient();
+$config = BFL::getConfig();
 ```
 
 ## Testing
-
-### Package Tests
 
 Run the package test suite:
 
@@ -592,15 +441,7 @@ Run the package test suite:
 composer test
 ```
 
-Run with coverage:
-
-```bash
-composer test-coverage
-```
-
 ### Testing in Your Application
-
-Mock the BFL service in your tests:
 
 ```php
 use Lanos\LaravelBFL\Services\BFLService;
@@ -610,74 +451,15 @@ public function test_image_generation()
 {
     $mockService = $this->mock(BFLService::class);
     $mockJob = new BFLJob([
-        'id' => 1,
         'bfl_task_id' => 'test-task',
         'status' => BFLJob::STATUS_COMPLETED,
     ]);
     
-    $mockService->shouldReceive('createManualJob')
-        ->once()
-        ->with(BFLJob::MODEL_FLUX_1_PRO, 'Test prompt', [], [], null)
+    $mockService->allows('createManualJob')
         ->andReturn($mockJob);
     
-    $result = $this->app[BFLService::class]->createManualJob(
-        BFLJob::MODEL_FLUX_1_PRO,
-        'Test prompt'
-    );
-    
-    $this->assertEquals($mockJob, $result);
+    // Test your application logic
 }
-```
-
-## Performance Optimization
-
-### Database Indexes
-
-The migration includes optimized indexes:
-
-```sql
--- Key indexes for common queries
-INDEX `bfl_jobs_status_created_at_index` (`status`, `created_at`)
-INDEX `bfl_jobs_processing_mode_status_index` (`processing_mode`, `status`)  
-INDEX `bfl_jobs_user_id_user_type_index` (`user_id`, `user_type`)
-```
-
-### Queue Optimization
-
-Configure queue workers for optimal performance:
-
-```bash
-# Use multiple workers
-php artisan queue:work --processes=4
-
-# Optimize memory usage  
-php artisan queue:work --memory=256
-
-# Process specific queues
-php artisan queue:work --queue=bfl-jobs,default
-```
-
-### File Storage Optimization
-
-For high-volume usage:
-
-```php
-// Use CDN for public files
-'storage' => [
-    'disk' => 's3',
-    'public' => true,
-],
-
-// Configure S3 disk in config/filesystems.php
-'s3' => [
-    'driver' => 's3',
-    'key' => env('AWS_ACCESS_KEY_ID'),
-    'secret' => env('AWS_SECRET_ACCESS_KEY'),
-    'region' => env('AWS_DEFAULT_REGION'),
-    'bucket' => env('AWS_BUCKET'),
-    'url' => env('AWS_URL'),
-    'endpoint' => env('AWS_ENDPOINT'),
-],
 ```
 
 ## API Reference
@@ -686,55 +468,60 @@ For high-volume usage:
 
 ```php
 // Job creation
-BFL::createManualJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], mixed $user = null): BFLJob
-BFL::createSyncJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], mixed $user = null): BFLJob  
-BFL::createQueueJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], mixed $user = null, string $queueConnection = null, string $queueName = null): BFLJob
+BFL::createManualJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFL::createSyncJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFL::createQueueJob(string $modelType, string $prompt, array $parameters = [], array $metadata = [], ?object $user = null, ?string $queueConnection = null, ?string $queueName = null): BFLJob
 
-// Job management
+// Job management  
 BFL::checkJobStatus(BFLJob $job): BFLJob
-BFL::completeJob(BFLJob $job, $result): BFLJob
+BFL::completeJob(BFLJob $job, GetResultResponse $result): BFLJob
 
 // Utility methods
 BFL::getStorageDisk(): \Illuminate\Contracts\Filesystem\Filesystem
-BFL::getFileUrl(string $filePath): string
+BFL::getFileUrl(string $filePath): string  
 BFL::cleanupOldJobs(): int
-BFL::getUserJobs(mixed $user, array $filters = []): \Illuminate\Support\Collection
+BFL::getUserJobs(object $user, array $filters = []): \Illuminate\Database\Eloquent\Collection
 BFL::getClient(): \Lanos\PHPBFL\FluxClient
 BFL::getConfig(): array
 ```
 
-### BFLJob Model Methods
+### BFLFinetune Facade Methods
+
+```php
+// Finetune management
+BFLFinetune::create(array $params): array
+BFLFinetune::getDetails(string $finetuneId): array
+BFLFinetune::listMyFinetunes(): array
+BFLFinetune::delete(string $finetuneId): array
+
+// Generation with finetuned models
+BFLFinetune::generateWithFinetunedPro(string $finetuneId, string $prompt, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFLFinetune::generateWithFinetunedUltra(string $finetuneId, string $prompt, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFLFinetune::generateWithFinetunedDepth(string $finetuneId, string $prompt, string $controlImage, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFLFinetune::generateWithFinetunedCanny(string $finetuneId, string $prompt, string $controlImage, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+BFLFinetune::generateWithFinetunedFill(string $finetuneId, string $image, array $parameters = [], array $metadata = [], ?object $user = null): BFLJob
+```
+
+### Job Model Methods
 
 ```php
 // Status checks
 $job->isPending(): bool
-$job->isProcessing(): bool  
-$job->isCompleted(): bool
+$job->isProcessing(): bool
+$job->isCompleted(): bool  
 $job->isFailed(): bool
-$job->isCancelled(): bool
 $job->isFinished(): bool
 
 // Status updates
-$job->markAsProcessing(): BFLJob
-$job->markAsCompleted(array $result = null, array $filePaths = null): BFLJob
-$job->markAsFailed(string $errorMessage = null): BFLJob
-$job->markAsCancelled(): BFLJob
-$job->updateProgress(float $progress): BFLJob
-
-// Result access
-$job->getResultUrls(): array
-$job->getFirstResultUrl(): ?string  
-$job->getStoredFilePaths(): array
-$job->getFirstStoredFilePath(): ?string
-
-// Metadata
-$job->getDurationInSeconds(): ?int
-$job->getFormattedDuration(): ?string
+$job->markAsProcessing(): self
+$job->markAsCompleted(?array $result = null, ?array $filePaths = null): self
+$job->markAsFailed(?string $errorMessage = null): self
+$job->updateProgress(float $progress): self
 ```
 
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details.
+We welcome contributions! Please ensure all tests pass and follow PSR-12 coding standards.
 
 ## Security Vulnerabilities
 

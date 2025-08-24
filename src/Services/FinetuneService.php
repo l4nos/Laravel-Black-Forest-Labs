@@ -11,6 +11,7 @@ use Lanos\PHPBFL\DTOs\Responses\ImageGenerationResponse;
 use Lanos\PHPBFL\Exceptions\AuthenticationException;
 use Lanos\PHPBFL\Exceptions\FluxApiException;
 use Lanos\PHPBFL\FluxClient;
+use ZipArchive;
 
 class FinetuneService
 {
@@ -122,28 +123,30 @@ class FinetuneService
      */
     private function createZipFromFiles(array $files): string
     {
-        $zip = new \ZipArchive();
+        // Validate all files exist BEFORE creating ZIP archive
+        foreach ($files as $file) {
+            if (!file_exists($file)) {
+                throw new Exception("File not found: {$file}");
+            }
+        }
+
+        $zip = new ZipArchive();
         $tempFile = tempnam(sys_get_temp_dir(), 'finetune_');
-        
-        if ($zip->open($tempFile, \ZipArchive::CREATE) !== true) {
+
+        if ($zip->open($tempFile, ZipArchive::CREATE) !== true) {
             throw new Exception('Failed to create ZIP archive for finetune files');
         }
 
+        // All files are validated, so we can safely add them
         foreach ($files as $file) {
-            if (!file_exists($file)) {
-                $zip->close();
-                unlink($tempFile);
-                throw new Exception("File not found: {$file}");
-            }
-            
             $zip->addFile($file, basename($file));
         }
 
         $zip->close();
-        
+
         $content = file_get_contents($tempFile);
         unlink($tempFile);
-        
+
         if ($content === false) {
             throw new Exception('Failed to read ZIP archive content');
         }
@@ -208,9 +211,9 @@ class FinetuneService
     ): BFLJob {
         try {
             $params = $this->prepareGenerationParameters($finetuneId, $prompt, array_merge($parameters, [
-                'control_image' => $controlImage
+                'control_image' => $controlImage,
             ]));
-            
+
             $response = $this->client->finetune()->generateWithFinetunedDepth($params);
 
             return $this->createFinetuneJob($response, 'flux-1-depth-finetuned', $prompt, $params, $metadata, $user);
@@ -234,9 +237,9 @@ class FinetuneService
     ): BFLJob {
         try {
             $params = $this->prepareGenerationParameters($finetuneId, $prompt, array_merge($parameters, [
-                'control_image' => $controlImage
+                'control_image' => $controlImage,
             ]));
-            
+
             $response = $this->client->finetune()->generateWithFinetunedCanny($params);
 
             return $this->createFinetuneJob($response, 'flux-1-canny-finetuned', $prompt, $params, $metadata, $user);
@@ -259,9 +262,9 @@ class FinetuneService
     ): BFLJob {
         try {
             $params = $this->prepareGenerationParameters($finetuneId, $parameters['prompt'] ?? '', array_merge($parameters, [
-                'image' => $image
+                'image' => $image,
             ]));
-            
+
             $response = $this->client->finetune()->generateWithFinetunedFill($params);
 
             return $this->createFinetuneJob($response, 'flux-1-fill-finetuned', $parameters['prompt'] ?? '', $params, $metadata, $user);
@@ -278,7 +281,7 @@ class FinetuneService
     private function prepareFinetuneParameters(array $params): array
     {
         $vendorParams = [];
-        
+
         // Only accept properly named vendor parameters
         $allowedParameters = [
             'file_data',

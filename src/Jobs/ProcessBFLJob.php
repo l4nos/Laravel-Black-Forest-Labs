@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Lanos\LaravelBFL\Jobs;
 
+use DateTime;
 use Exception;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Lanos\LaravelBFL\Enums\ResultStatus;
 use Lanos\LaravelBFL\Models\BFLJob;
 use Lanos\LaravelBFL\Services\BFLService;
 
@@ -57,30 +59,64 @@ class ProcessBFLJob implements ShouldQueue
                 $this->bflJob->markAsProcessing();
             }
 
-            // Get the FluxClient and poll for completion
+            // Get the FluxClient and config for polling
             $client = $bflService->getClient();
             $config = $bflService->getConfig();
 
-            $result = $client->utility()->pollResult(
-                $this->bflJob->bfl_task_id,
-                $config['jobs']['polling']['max_attempts'],
-                $config['jobs']['polling']['delay_seconds']
-            );
+            $maxAttempts = $config['jobs']['polling']['max_attempts'] ?? 20;
+            $delaySeconds = $config['jobs']['polling']['delay_seconds'] ?? 5;
 
-            if ($result->isSuccessful()) {
-                // Complete the job using the service
-                $bflService->completeJob($this->bflJob, $result);
-            } elseif ($result->isFailed()) {
-                $this->bflJob->markAsFailed("BFL API reported failure: {$result->status->value}");
-                $this->fail(new Exception("BFL job failed: {$result->status->value}"));
-            } else {
-                // Still in progress, re-queue for later
-                $this->release(30); // Release for 30 seconds
+            // Poll for completion with timeout
+            $attempts = 0;
+            while ($attempts < $maxAttempts) {
+                // Use correct vendor method: getResult() not pollResult()
+                $result = $client->utility()->getResult($this->bflJob->bfl_task_id);
+
+                // Convert vendor status to our ResultStatus enum
+                $vendorStatus = ResultStatus::fromVendor($result->status);
+
+                if ($vendorStatus->isSuccessful()) {
+                    // Complete the job using the service
+                    $bflService->completeJob($this->bflJob, $result);
+                    return;
+                } elseif ($vendorStatus->isFailed()) {
+                    $this->bflJob->markAsFailed("BFL API reported failure: {$vendorStatus->value}");
+                    // Use fail() to mark job as failed AND throw exception
+                    $exception = new Exception("BFL job failed: {$vendorStatus->value}");
+                    $this->fail($exception);
+                    throw $exception; // Explicitly throw for immediate handling
+                } elseif ($vendorStatus->isInProgress()) {
+                    // Update progress if available
+                    $progress = $result->getProgressPercentage();
+                    if ($progress !== null) {
+                        $this->bflJob->updateProgress($progress);
+
+                        // Make sure job is marked as processing if it has progress
+                        if (!$this->bflJob->isProcessing()) {
+                            $this->bflJob->markAsProcessing();
+                        }
+                    }
+
+                    // Only sleep in non-test environments to avoid slowing down tests
+                    if ($attempts < $maxAttempts - 1 && !app()->environment('testing')) {
+                        sleep($delaySeconds);
+                    }
+                }
+
+                $attempts++;
             }
-        } catch (Exception $e) {
-            $this->bflJob->markAsFailed("Queue job processing error: {$e->getMessage()}");
 
-            // Re-throw to trigger Laravel's failure handling
+            // If we get here, polling timed out
+            throw new Exception("BFL job polling timed out after {$maxAttempts} attempts");
+        } catch (Exception $e) {
+            // Check if it's already a "BFL job failed" exception from the fail() call above
+            if (str_contains($e->getMessage(), 'BFL job failed')) {
+                // This is from the fail() call, just re-throw without wrapping
+                throw $e;
+            }
+
+            // For other exceptions (HTTP errors, etc.), mark as failed and wrap
+            $this->bflJob->markAsFailed("Queue job processing error: {$e->getMessage()}");
             throw $e;
         }
     }
@@ -114,7 +150,7 @@ class ProcessBFLJob implements ShouldQueue
     /**
      * Determine the time at which the job should timeout.
      */
-    public function retryUntil(): \DateTime
+    public function retryUntil(): DateTime
     {
         return now()->addMinutes(15);
     }

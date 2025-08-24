@@ -6,6 +6,7 @@ namespace Lanos\LaravelBFL\Services;
 
 use Exception;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Lanos\LaravelBFL\Enums\OutputFormat;
@@ -633,10 +634,10 @@ class BFLService
     /**
      * Get BFL jobs for a user.
      */
-    public function getUserJobs(object $user, array $filters = []): \Illuminate\Database\Eloquent\Collection
+    public function getUserJobs(object $user, array $filters = []): Collection
     {
         if (!method_exists($user, 'getKey')) {
-            return new \Illuminate\Database\Eloquent\Collection([]);
+            return new Collection([]);
         }
 
         $query = BFLJob::where([

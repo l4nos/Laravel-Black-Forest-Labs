@@ -194,7 +194,7 @@ class VendorCompatibilityTest extends TestCase
     {
         // This test validates that we're using snake_case parameter names
         // as required by the vendor package API
-        
+
         $validParameters = [
             'file_data',
             'finetune_comment',
@@ -232,7 +232,8 @@ class VendorCompatibilityTest extends TestCase
         // Validate that snake_case is correct format
         foreach ($validParameters as $param) {
             $this->assertStringNotContainsString(
-                'A', $param,
+                'A',
+                $param,
                 "Parameter '{$param}' should be snake_case, not contain uppercase letters"
             );
         }
@@ -263,10 +264,11 @@ class VendorCompatibilityTest extends TestCase
         // Test that we're using the correct parameter names
         foreach ($requiredParams as $param) {
             $this->assertStringNotContainsString(
-                'name', $param,
+                'name',
+                $param,
                 "Parameter should be '{$param}', not 'name'"
             );
-            
+
             if ($param === 'file_data') {
                 $this->assertNotEquals('files', $param, "Should be 'file_data', not 'files'");
             }

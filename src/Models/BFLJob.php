@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Lanos\LaravelBFL\Models;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -97,7 +98,7 @@ class BFLJob extends Model
     public const MODEL_FLUX_1_DEPTH = 'flux-1-depth';
     public const MODEL_FLUX_KONTEXT_PRO = 'flux-kontext-pro';
     public const MODEL_FLUX_KONTEXT_MAX = 'flux-kontext-max';
-    
+
     // Finetuned model type constants
     public const MODEL_FLUX_PRO_FINETUNED = 'flux-pro-finetuned';
     public const MODEL_FLUX_11_PRO_ULTRA_FINETUNED = 'flux-1.1-pro-ultra-finetuned';
@@ -116,7 +117,7 @@ class BFLJob extends Model
     /**
      * Scope to get jobs by status.
      */
-    public function scopeWithStatus(\Illuminate\Database\Eloquent\Builder $query, string $status): \Illuminate\Database\Eloquent\Builder
+    public function scopeWithStatus(Builder $query, string $status): Builder
     {
         return $query->where('status', $status);
     }
@@ -124,7 +125,7 @@ class BFLJob extends Model
     /**
      * Scope to get pending jobs.
      */
-    public function scopePending(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopePending(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_PENDING);
     }
@@ -132,7 +133,7 @@ class BFLJob extends Model
     /**
      * Scope to get processing jobs.
      */
-    public function scopeProcessing(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeProcessing(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_PROCESSING);
     }
@@ -140,7 +141,7 @@ class BFLJob extends Model
     /**
      * Scope to get completed jobs.
      */
-    public function scopeCompleted(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeCompleted(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_COMPLETED);
     }
@@ -148,7 +149,7 @@ class BFLJob extends Model
     /**
      * Scope to get failed jobs.
      */
-    public function scopeFailed(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    public function scopeFailed(Builder $query): Builder
     {
         return $query->where('status', self::STATUS_FAILED);
     }
@@ -156,7 +157,7 @@ class BFLJob extends Model
     /**
      * Scope to get jobs by processing mode.
      */
-    public function scopeWithProcessingMode(\Illuminate\Database\Eloquent\Builder $query, string $mode): \Illuminate\Database\Eloquent\Builder
+    public function scopeWithProcessingMode(Builder $query, string $mode): Builder
     {
         return $query->where('processing_mode', $mode);
     }
@@ -164,7 +165,7 @@ class BFLJob extends Model
     /**
      * Scope to get jobs by model type.
      */
-    public function scopeWithModelType(\Illuminate\Database\Eloquent\Builder $query, string $modelType): \Illuminate\Database\Eloquent\Builder
+    public function scopeWithModelType(Builder $query, string $modelType): Builder
     {
         return $query->where('model_type', $modelType);
     }
@@ -172,9 +173,9 @@ class BFLJob extends Model
     /**
      * Scope to get jobs for cleanup (completed/failed and older than specified days).
      */
-    public function scopeForCleanup(\Illuminate\Database\Eloquent\Builder $query, int $days): \Illuminate\Database\Eloquent\Builder
+    public function scopeForCleanup(Builder $query, int $days): Builder
     {
-        /** @var \Illuminate\Database\Eloquent\Builder $query */
+        /** @var Builder $query */
         $query = $query->whereIn('status', [self::STATUS_COMPLETED, self::STATUS_FAILED])
             ->where('updated_at', '<', now()->subDays($days));
 
@@ -304,7 +305,7 @@ class BFLJob extends Model
 
     /**
      * Get the job's result URL(s) if available.
-     * Fixed to properly handle actual vendor response format instead of guessing.
+     * Handles various result formats from the vendor API.
      */
     public function getResultUrls(): array
     {
@@ -317,8 +318,17 @@ class BFLJob extends Model
         }
 
         if (is_array($this->result)) {
-            // Extract URLs from the actual result array structure
-            // Filter for strings that look like URLs
+            // Check for 'sample' key (single result)
+            if (isset($this->result['sample']) && is_string($this->result['sample'])) {
+                return [$this->result['sample']];
+            }
+
+            // Check for 'samples' key (multiple results)
+            if (isset($this->result['samples']) && is_array($this->result['samples'])) {
+                return array_filter($this->result['samples'], 'is_string');
+            }
+
+            // Otherwise extract any URLs from flat array
             $urls = array_filter($this->result, function ($value) {
                 return is_string($value) && (
                     str_starts_with($value, 'http://') ||

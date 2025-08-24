@@ -7,6 +7,7 @@ namespace Lanos\LaravelBFL\Facades;
 use Illuminate\Support\Facades\Facade;
 use Lanos\LaravelBFL\Models\BFLJob;
 use Lanos\LaravelBFL\Services\FinetuneService;
+use Lanos\PHPBFL\FluxClient;
 
 /**
  * BFL Finetune Facade
@@ -20,7 +21,7 @@ use Lanos\LaravelBFL\Services\FinetuneService;
  * @method static BFLJob generateWithFinetunedDepth(string $finetuneId, string $prompt, string $controlImage, array $parameters = [], array $metadata = [], mixed $user = null)
  * @method static BFLJob generateWithFinetunedCanny(string $finetuneId, string $prompt, string $controlImage, array $parameters = [], array $metadata = [], mixed $user = null)
  * @method static BFLJob generateWithFinetunedFill(string $finetuneId, string $image, array $parameters = [], array $metadata = [], mixed $user = null)
- * @method static \Lanos\PHPBFL\FluxClient getClient()
+ * @method static FluxClient getClient()
  * @method static array getConfig()
  *
  * @see FinetuneService

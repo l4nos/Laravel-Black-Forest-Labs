@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Lanos\LaravelBFL\Tests\Unit\Jobs;
 
 use Exception;
-use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lanos\LaravelBFL\Jobs\ProcessBFLJob;
 use Lanos\LaravelBFL\Models\BFLJob;
@@ -47,7 +46,7 @@ class ProcessBFLJobTest extends TestCase
 
         $client = $this->createMockFluxClient([]);
         $service = new BFLService($client, config('bfl'));
-        
+
         $queueJob = new ProcessBFLJob($job);
         $queueJob->handle($service);
 
@@ -68,12 +67,13 @@ class ProcessBFLJobTest extends TestCase
         ]);
 
         $client = $this->createMockFluxClient([
-            $this->createSuccessfulResultResponse('task-123', 'pending'),
-            $this->createSuccessfulResultResponse('task-123', 'completed'),
+            // Use vendor's exact status values
+            $this->createSuccessfulResultResponse('task-123', 'Pending'),
+            $this->createSuccessfulResultResponse('task-123', 'Ready'),
         ]);
-        
+
         $service = new BFLService($client, config('bfl'));
-        
+
         $queueJob = new ProcessBFLJob($job);
         $queueJob->handle($service);
 
@@ -96,11 +96,12 @@ class ProcessBFLJobTest extends TestCase
         ]);
 
         $client = $this->createMockFluxClient([
-            $this->createSuccessfulResultResponse('task-123', 'completed'),
+            // Use vendor's exact status value 'Ready'
+            $this->createSuccessfulResultResponse('task-123', 'Ready'),
         ]);
-        
+
         $service = new BFLService($client, config('bfl'));
-        
+
         $queueJob = new ProcessBFLJob($job);
         $queueJob->handle($service);
 
@@ -122,26 +123,59 @@ class ProcessBFLJobTest extends TestCase
         ]);
 
         $client = $this->createMockFluxClient([
-            new Response(200, [], json_encode([
-                'id' => 'task-123',
-                'status' => 'failed',
-                'error' => 'Processing failed',
-            ])),
+            // Use vendor's exact status value 'Error'
+            $this->createSuccessfulResultResponse('task-123', 'Error'),
         ]);
-        
+
         $service = new BFLService($client, config('bfl'));
-        
+
         $queueJob = new ProcessBFLJob($job);
-        
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessage('BFL job failed');
-        
-        $queueJob->handle($service);
+
+        try {
+            $queueJob->handle($service);
+            $this->fail('Expected exception was not thrown');
+        } catch (Exception $e) {
+            $this->assertStringContainsString('BFL job failed', $e->getMessage());
+        }
 
         // Job should be marked as failed
         $freshJob = $job->fresh();
         $this->assertEquals(BFLJob::STATUS_FAILED, $freshJob->status);
         $this->assertStringContainsString('BFL API reported failure', $freshJob->error_message);
+    }
+
+    /** @test */
+    public function it_handles_content_moderated_status(): void
+    {
+        $job = BFLJob::create([
+            'bfl_task_id' => 'task-123',
+            'model_type' => BFLJob::MODEL_FLUX_1_PRO,
+            'prompt' => 'Test',
+            'parameters' => [],
+            'processing_mode' => BFLJob::MODE_QUEUE,
+            'status' => BFLJob::STATUS_PROCESSING,
+        ]);
+
+        $client = $this->createMockFluxClient([
+            // Use vendor's exact status value 'Content Moderated'
+            $this->createSuccessfulResultResponse('task-123', 'Content Moderated'),
+        ]);
+
+        $service = new BFLService($client, config('bfl'));
+
+        $queueJob = new ProcessBFLJob($job);
+
+        try {
+            $queueJob->handle($service);
+            $this->fail('Expected exception was not thrown');
+        } catch (Exception $e) {
+            $this->assertStringContainsString('BFL job failed', $e->getMessage());
+        }
+
+        // Job should be marked as failed
+        $freshJob = $job->fresh();
+        $this->assertEquals(BFLJob::STATUS_FAILED, $freshJob->status);
+        $this->assertStringContainsString('Content Moderated', $freshJob->error_message);
     }
 
     /** @test */
@@ -158,18 +192,19 @@ class ProcessBFLJobTest extends TestCase
 
         // Create client that will timeout after 1 attempt
         $client = $this->createMockFluxClient([
-            $this->createSuccessfulResultResponse('task-123', 'pending'),
+            // Use vendor's exact status value 'Pending'
+            $this->createSuccessfulResultResponse('task-123', 'Pending'),
         ]);
-        
+
         // Modify config to have shorter polling
         $config = config('bfl');
         $config['jobs']['polling']['max_attempts'] = 1;
         $config['jobs']['polling']['delay_seconds'] = 1;
-        
+
         $service = new BFLService($client, $config);
-        
+
         $queueJob = new ProcessBFLJob($job);
-        
+
         // This should trigger a release since job is still in progress
         try {
             $queueJob->handle($service);
@@ -178,6 +213,68 @@ class ProcessBFLJobTest extends TestCase
             // Expected timeout exception
             $this->assertStringContainsString('polling timed out', $e->getMessage());
         }
+    }
+
+    /** @test */
+    public function it_handles_request_moderated_status(): void
+    {
+        $job = BFLJob::create([
+            'bfl_task_id' => 'task-123',
+            'model_type' => BFLJob::MODEL_FLUX_1_PRO,
+            'prompt' => 'Test',
+            'parameters' => [],
+            'processing_mode' => BFLJob::MODE_QUEUE,
+            'status' => BFLJob::STATUS_PROCESSING,
+        ]);
+
+        $client = $this->createMockFluxClient([
+            // Use vendor's exact status value 'Request Moderated' (in progress)
+            $this->createSuccessfulResultResponse('task-123', 'Request Moderated'),
+            // Eventually completes
+            $this->createSuccessfulResultResponse('task-123', 'Ready'),
+        ]);
+
+        $service = new BFLService($client, config('bfl'));
+
+        $queueJob = new ProcessBFLJob($job);
+        $queueJob->handle($service);
+
+        $freshJob = $job->fresh();
+        $this->assertEquals(BFLJob::STATUS_COMPLETED, $freshJob->status);
+    }
+
+    /** @test */
+    public function it_handles_task_not_found_status(): void
+    {
+        $job = BFLJob::create([
+            'bfl_task_id' => 'task-123',
+            'model_type' => BFLJob::MODEL_FLUX_1_PRO,
+            'prompt' => 'Test',
+            'parameters' => [],
+            'processing_mode' => BFLJob::MODE_QUEUE,
+            'status' => BFLJob::STATUS_PROCESSING,
+        ]);
+
+        $client = $this->createMockFluxClient([
+            // Use vendor's exact status value 'Task not found'
+            $this->createSuccessfulResultResponse('task-123', 'Task not found'),
+        ]);
+
+        $service = new BFLService($client, config('bfl'));
+
+        $queueJob = new ProcessBFLJob($job);
+
+        try {
+            $queueJob->handle($service);
+            $this->fail('Expected exception was not thrown');
+        } catch (Exception $e) {
+            $this->assertStringContainsString('BFL job failed', $e->getMessage());
+        }
+
+        // Job should be marked as failed
+        $freshJob = $job->fresh();
+        $this->assertEquals(BFLJob::STATUS_FAILED, $freshJob->status);
+        $this->assertStringContainsString('Task not found', $freshJob->error_message);
     }
 
     /** @test */
@@ -193,13 +290,13 @@ class ProcessBFLJobTest extends TestCase
         ]);
 
         $client = $this->createMockFluxClient([
-            $this->createFailedResponse('Server Error'),
+            $this->createFailedHttpResponse(500, 'Server Error'),
         ]);
-        
+
         $service = new BFLService($client, config('bfl'));
-        
+
         $queueJob = new ProcessBFLJob($job);
-        
+
         try {
             $queueJob->handle($service);
             $this->fail('Expected exception was not thrown');

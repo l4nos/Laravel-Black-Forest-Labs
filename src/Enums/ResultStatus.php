@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Lanos\LaravelBFL\Enums;
 
+use Lanos\LaravelBFL\Models\BFLJob;
 use Lanos\PHPBFL\Enums\ResultStatus as VendorResultStatus;
 
 /**
@@ -54,11 +55,11 @@ enum ResultStatus: string
     public function toBFLJobStatus(): string
     {
         return match ($this) {
-            self::TASK_NOT_FOUND => \Lanos\LaravelBFL\Models\BFLJob::STATUS_FAILED,
-            self::PENDING => \Lanos\LaravelBFL\Models\BFLJob::STATUS_PENDING,
-            self::REQUEST_MODERATED, self::CONTENT_MODERATED => \Lanos\LaravelBFL\Models\BFLJob::STATUS_PROCESSING,
-            self::READY => \Lanos\LaravelBFL\Models\BFLJob::STATUS_COMPLETED,
-            self::ERROR => \Lanos\LaravelBFL\Models\BFLJob::STATUS_FAILED,
+            self::TASK_NOT_FOUND => BFLJob::STATUS_FAILED,
+            self::PENDING => BFLJob::STATUS_PENDING,
+            self::REQUEST_MODERATED, self::CONTENT_MODERATED => BFLJob::STATUS_PROCESSING,
+            self::READY => BFLJob::STATUS_COMPLETED,
+            self::ERROR => BFLJob::STATUS_FAILED,
         };
     }
 

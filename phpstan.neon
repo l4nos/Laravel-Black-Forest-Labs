@@ -1,0 +1,13 @@
+parameters:
+    level: max
+    paths:
+        - src
+    bootstrapFiles:
+        - vendor/autoload.php
+    ignoreErrors:
+        - '#Call to an undefined static method.*::create\(\)#'
+        - '#Call to an undefined static method.*::where\(\)#'
+        - '#Call to an undefined static method.*::forCleanup\(\)#'
+        - identifier: missingType.iterableValue
+        - identifier: missingType.generics
+    treatPhpDocTypesAsCertain: false
